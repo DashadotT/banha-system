@@ -9,6 +9,7 @@ import { Button } from '../components/common/Button';
 import { Logo } from '../components/layout/Logo';
 import { OptionListManager } from '../components/settings/OptionListManager';
 import { ScoreModeSetting } from '../components/settings/ScoreModeSetting';
+import { EffectSizeSetting } from '../components/settings/EffectSizeSetting';
 import { EnvironmentalThresholdsCard } from '../components/settings/EnvironmentalThresholdsCard';
 import { useAuth } from '../context/AuthContext';
 import { updateProfileName } from '../services/authService';
@@ -102,6 +103,8 @@ export default function Settings() {
         </Card>
 
         <ScoreModeSetting />
+
+        <EffectSizeSetting />
 
         <EnvironmentalThresholdsCard />
 

@@ -15,6 +15,8 @@ import { Badge } from '../common/Badge';
 import { EmptyState } from '../common/States';
 import { round } from '../../utils/calculations';
 import { fitDomain } from '../../utils/chartScale';
+import { EFFECT_SIZE_META } from '../../utils/effectSize';
+import { formatPValue } from '../../utils/statistics';
 import type { ScoreModeMeta } from '../../utils/scoreMode';
 import type { GroupObservation, WelchTTestResult } from '../../types';
 
@@ -549,12 +551,14 @@ export function WelchTTestAnalysis({ result, meta }: { result: WelchTTestResult;
           <Stat label="Std. error" value={computed ? result.standardError : '—'} />
           <Stat label="t-value" value={computed ? result.tValue : '—'} />
           <Stat label="df (Welch)" value={computed ? result.degreesOfFreedom : '—'} />
-          <Stat label="p-value" value={computed ? result.pValue : '—'} />
+          <Stat label="p-value" value={computed ? formatPValue(result.pValue) : '—'} />
           <Stat label="Significance (α)" value="0.05" />
           {computed && (
             <Stat label="95% CI of difference" value={`${result.ciLower} to ${result.ciUpper}`} />
           )}
-          {computed && <Stat label="Effect size (Cohen's d)" value={result.effectSize} />}
+          {computed && (
+            <Stat label={`Effect size (${EFFECT_SIZE_META[result.effectSizeType].label})`} value={result.effectSize} />
+          )}
           <div className="col-span-2">
             <dt className="text-xs text-slate-500">Decision</dt>
             <dd className="mt-0.5 text-sm font-medium text-primary">{result.decision}</dd>

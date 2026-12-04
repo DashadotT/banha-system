@@ -1,5 +1,6 @@
 import { Card, CardHeader } from '../common/Card';
 import { Badge } from '../common/Badge';
+import { formatPValue } from '../../utils/statistics';
 import type { PearsonResult } from '../../types';
 
 export function PearsonResultsTable({ results }: { results: PearsonResult[] }) {
@@ -31,7 +32,7 @@ export function PearsonResultsTable({ results }: { results: PearsonResult[] }) {
               </div>
               <div>
                 <dt className="text-xs text-slate-500">p-value</dt>
-                <dd className="mono-num mt-0.5 text-sm font-medium text-primary">{r.pValue}</dd>
+                <dd className="mono-num mt-0.5 text-sm font-medium text-primary">{formatPValue(r.pValue)}</dd>
               </div>
               <div>
                 <dt className="text-xs text-slate-500">Significance (α)</dt>

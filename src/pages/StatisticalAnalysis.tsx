@@ -20,6 +20,7 @@ import {
   scoredRows,
 } from '../services/analysisService';
 import { useScoreMode } from '../context/ScoreModeContext';
+import { useEffectSize } from '../context/EffectSizeContext';
 import { getScoreValue } from '../utils/scoreMode';
 import { fetchSettingOptions } from '../services/settingsService';
 import { computeDescriptiveStats } from '../utils/statistics';
@@ -29,6 +30,7 @@ type TabId = 'descriptive' | 'pearson' | 'ttest' | 'classroom' | 'report';
 
 export default function StatisticalAnalysis() {
   const { mode, meta } = useScoreMode();
+  const { effectSize, meta: effectSizeMeta } = useEffectSize();
   const [activeTab, setActiveTab] = useState<TabId>('descriptive');
   const [subject, setSubject] = useState('');
   const [assessmentType, setAssessmentType] = useState('');
@@ -61,7 +63,10 @@ export default function StatisticalAnalysis() {
   const pearsonResults = useMemo(() => (rows ? runPearsonCorrelations(rows, mode) : []), [rows, mode]);
   // One overall result: all Experimental vs. Comparison assessments in the filtered dataset
   // (all subjects pooled), or just the selected subject when a Subject filter is applied.
-  const welchResult = useMemo(() => runWelchTTest(rows ?? [], mode, subject || undefined), [rows, mode, subject]);
+  const welchResult = useMemo(
+    () => runWelchTTest(rows ?? [], mode, subject || undefined, effectSize),
+    [rows, mode, subject, effectSize]
+  );
   const descriptiveStats = useMemo(() => {
     if (!rows) return [];
     return [
@@ -266,6 +271,12 @@ export default function StatisticalAnalysis() {
                         combined into one overall result. Choose a Subject in the filters to see that
                         subject on its own. Both groups need at least 2 scored assessments to compute the
                         test.
+                      </p>
+                      <p>
+                        Effect size is reported using <strong>{effectSizeMeta.label}</strong> (change in
+                        System Settings): Cohen&apos;s d divides the mean difference by the pooled
+                        standard deviation, while Hedges&apos; g applies a small-sample bias correction
+                        factor J = 1 − 3 ÷ (4(n₁ + n₂ − 2) − 1).
                       </p>
                     </ExplainerButton>
                   </div>

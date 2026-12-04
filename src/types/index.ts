@@ -1,4 +1,5 @@
 export * from './database';
+import type { EffectSizeType } from '../utils/effectSize';
 
 export interface ApiState<T> {
   data: T | null;
@@ -59,7 +60,9 @@ export interface WelchTTestResult {
   /** 95% confidence interval of the difference between group means. */
   ciLower: number;
   ciUpper: number;
-  /** Cohen's d — standardized mean difference using pooled SD. */
+  /** Selected effect size metric ("Cohen's d" or "Hedges' g"). */
+  effectSizeType: EffectSizeType;
+  /** Standardized mean difference (Cohen's d or Hedges' g depending on effectSizeType). */
   effectSize: number;
   significant: boolean;
   decision: string;

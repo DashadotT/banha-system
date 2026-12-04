@@ -1,4 +1,5 @@
 import type { DescriptiveStats, GroupObservation, PearsonResult, WelchTTestResult } from '../types';
+import { DEFAULT_EFFECT_SIZE, type EffectSizeType } from './effectSize';
 import { round } from './calculations';
 
 // ---------------------------------------------------------------------------
@@ -79,6 +80,17 @@ export function tDistributionPValue(t: number, df: number): number {
 }
 
 /**
+ * Formats a p-value to 3 decimal places without a leading zero (e.g. ".043",
+ * ".050", ".000", "1.000").
+ */
+export function formatPValue(p: number): string {
+  if (!Number.isFinite(p)) return '—';
+  const clamped = Math.min(1, Math.max(0, p));
+  const fixed = clamped.toFixed(3);
+  return fixed.startsWith('0.') ? fixed.slice(1) : fixed;
+}
+
+/**
  * Pearson product-moment correlation coefficient between two equal-length arrays.
  */
 export function pearsonCorrelation(x: number[], y: number[]): { r: number; n: number } {
@@ -152,7 +164,7 @@ export function computePearson(
     variableY: variableYLabel,
     n,
     r: round(r, 4),
-    pValue: round(pValue, 4),
+    pValue: round(pValue, 3),
     significant,
     interpretation,
     rSquared: round(r * r, 4),
@@ -208,7 +220,8 @@ export function computeWelchTTest(
   label: string,
   experimental: GroupObservation[],
   comparison: GroupObservation[],
-  alpha = 0.05
+  alpha = 0.05,
+  effectSizeType: EffectSizeType = DEFAULT_EFFECT_SIZE
 ): WelchTTestResult {
   const n1 = experimental.length;
   const n2 = comparison.length;
@@ -243,6 +256,7 @@ export function computeWelchTTest(
     pValue: 1,
     ciLower: 0,
     ciUpper: 0,
+    effectSizeType,
     effectSize: 0,
     significant: false,
     decision,
@@ -271,12 +285,16 @@ export function computeWelchTTest(
   const pValue = tDistributionPValue(Math.abs(tValue), df);
   const significant = pValue < alpha;
   const margin = tCritical(df, alpha) * se;
-  const pooledSd = Math.sqrt(((n1 - 1) * var1 + (n2 - 1) * var2) / (n1 + n2 - 2));
-  const effectSize = pooledSd === 0 ? 0 : meanDiff / pooledSd;
+  const pooledDf = n1 + n2 - 2;
+  const pooledSd = Math.sqrt(((n1 - 1) * var1 + (n2 - 1) * var2) / pooledDf);
+  const cohensD = pooledSd === 0 ? 0 : meanDiff / pooledSd;
+  // Hedges' small-sample bias correction J = 1 - 3 / (4 * df_pooled - 1)
+  const hedgesCorrection = pooledDf > 1 ? 1 - 3 / (4 * pooledDf - 1) : 1;
+  const effectSize = effectSizeType === 'hedges_g' ? cohensD * hedgesCorrection : cohensD;
 
   const dfRounded = round(df, 2);
   const direction = meanDiff > 0 ? 'higher' : meanDiff < 0 ? 'lower' : 'equal';
-  const stat = `t(${dfRounded}) = ${round(tValue, 3)}, p = ${round(pValue, 4)} ${significant ? '<' : '≥'} ${alpha}`;
+  const stat = `t(${dfRounded}) = ${round(tValue, 3)}, p = ${formatPValue(pValue)} ${significant ? '<' : '≥'} ${alpha}`;
   const interpretation = significant
     ? `Reject the null hypothesis. For ${label}, the Experimental group's scores (M = ${round(mean1, 2)}, n = ${n1}) were significantly ${direction} than the Comparison group's (M = ${round(mean2, 2)}, n = ${n2}) (${stat}).`
     : `Fail to reject the null hypothesis. For ${label}, there is no statistically significant difference between the Experimental (M = ${round(mean1, 2)}, n = ${n1}) and Comparison (M = ${round(mean2, 2)}, n = ${n2}) groups (${stat}).`;
@@ -286,9 +304,10 @@ export function computeWelchTTest(
     standardError: round(se, 3),
     tValue: round(tValue, 3),
     degreesOfFreedom: dfRounded,
-    pValue: round(pValue, 4),
+    pValue: round(pValue, 3),
     ciLower: round(meanDiff - margin, 2),
     ciUpper: round(meanDiff + margin, 2),
+    effectSizeType,
     effectSize: round(effectSize, 3),
     significant,
     decision: significant ? 'Reject the null hypothesis' : 'Fail to reject the null hypothesis',

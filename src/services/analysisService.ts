@@ -1,6 +1,7 @@
 import { supabase } from './supabase';
 import { computePearson, computeWelchTTest } from '../utils/statistics';
 import { SCORE_MODE_META, getScoreValue, type ScoreMode } from '../utils/scoreMode';
+import { DEFAULT_EFFECT_SIZE, type EffectSizeType } from '../utils/effectSize';
 import { max, mean, min, round } from '../utils/calculations';
 import { fetchActiveAssessments } from './assessmentService';
 import type {
@@ -187,7 +188,12 @@ export function runPearsonCorrelations(rows: AnalysisRow[], mode: ScoreMode): Pe
  * selected every eligible assessment goes into one overall test; with a single
  * subject selected it is that subject's result.
  */
-export function runWelchTTest(rows: AnalysisRow[], mode: ScoreMode, subject?: string): WelchTTestResult {
+export function runWelchTTest(
+  rows: AnalysisRow[],
+  mode: ScoreMode,
+  subject?: string,
+  effectSizeType: EffectSizeType = DEFAULT_EFFECT_SIZE
+): WelchTTestResult {
   const experimental: GroupObservation[] = [];
   const comparison: GroupObservation[] = [];
 
@@ -214,5 +220,11 @@ export function runWelchTTest(rows: AnalysisRow[], mode: ScoreMode, subject?: st
     else comparison.push(obs);
   }
 
-  return computeWelchTTest(subject ? subject : 'Overall (All Subjects)', experimental, comparison);
+  return computeWelchTTest(
+    subject ? subject : 'Overall (All Subjects)',
+    experimental,
+    comparison,
+    0.05,
+    effectSizeType
+  );
 }

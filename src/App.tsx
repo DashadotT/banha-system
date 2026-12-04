@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
+import { EffectSizeProvider } from './context/EffectSizeContext';
 import { ScoreModeProvider } from './context/ScoreModeContext';
 import { ProtectedRoute } from './components/auth/ProtectedRoute';
 import Login from './pages/Login';
@@ -18,6 +19,7 @@ export default function App() {
   return (
     <AuthProvider>
       <ScoreModeProvider>
+      <EffectSizeProvider>
       <BrowserRouter>
         <Routes>
           <Route path="/login" element={<Login />} />
@@ -65,6 +67,7 @@ export default function App() {
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Routes>
       </BrowserRouter>
+      </EffectSizeProvider>
       </ScoreModeProvider>
     </AuthProvider>
   );
