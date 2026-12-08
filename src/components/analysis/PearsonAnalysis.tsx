@@ -14,6 +14,7 @@ import { Card, CardHeader } from '../common/Card';
 import { Badge } from '../common/Badge';
 import { CorrelationScatter } from './CorrelationScatter';
 import { formatPValue, linearRegression } from '../../utils/statistics';
+import { round } from '../../utils/calculations';
 import { getScoreValue, type ScoreMode, type ScoreModeMeta } from '../../utils/scoreMode';
 import type { AnalysisRow } from '../../services/analysisService';
 import type { PearsonResult } from '../../types';
@@ -146,7 +147,10 @@ export function PearsonAnalysis({
                 <dl className="grid grid-cols-2 gap-3">
                   <Stat label="Sample size (n)" value={r.n} />
                   <Stat label="Pearson r" value={r.r} />
-                  <Stat label="r² (variance explained)" value={r.rSquared} />
+                  <Stat
+                    label="r² (variance explained)"
+                    value={`${r.rSquared} or ${round(r.rSquared * 100, 2)}%`}
+                  />
                   <Stat label="p-value" value={formatPValue(r.pValue)} />
                   <Stat label="Significance (α)" value="0.05" />
                   <Stat label="Trend slope" value={fit ? `${Number(fit.slope.toFixed(3))} ${meta.unit}/${spec.unit}` : '—'} />
