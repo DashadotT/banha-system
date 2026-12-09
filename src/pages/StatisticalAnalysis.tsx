@@ -23,7 +23,7 @@ import { useScoreMode } from '../context/ScoreModeContext';
 import { useEffectSize } from '../context/EffectSizeContext';
 import { getScoreValue } from '../utils/scoreMode';
 import { fetchSettingOptions } from '../services/settingsService';
-import { computeDescriptiveStats } from '../utils/statistics';
+import { computeDescriptiveStats, PEARSON_STRENGTH_BANDS } from '../utils/statistics';
 import type { GroupType } from '../types';
 
 type TabId = 'descriptive' | 'pearson' | 'ttest' | 'classroom' | 'report';
@@ -243,6 +243,27 @@ export default function StatisticalAnalysis() {
                         line through them; r² is the share of the score&apos;s variation explained by the
                         environmental variable.
                       </p>
+                      <div>
+                        <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                          Correlation strength interpretation (|r|)
+                        </p>
+                        <table className="w-full text-left text-xs">
+                          <thead>
+                            <tr className="border-b border-border text-slate-500">
+                              <th className="py-1.5 pr-4 font-semibold">Interval Coefficient</th>
+                              <th className="py-1.5 font-semibold">Relationship Level</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {PEARSON_STRENGTH_BANDS.map((band) => (
+                              <tr key={band.interval} className="border-b border-border last:border-0">
+                                <td className="mono-num py-1.5 pr-4 font-medium text-primary">{band.interval}</td>
+                                <td className="py-1.5 text-slate-700">{band.label}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
                     </ExplainerButton>
                   </div>
                   <PearsonAnalysis rows={rows} results={pearsonResults} mode={mode} meta={meta} />

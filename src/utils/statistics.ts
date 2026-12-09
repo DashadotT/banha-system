@@ -113,16 +113,33 @@ export function pearsonCorrelation(x: number[], y: number[]): { r: number; n: nu
   return { r, n };
 }
 
+export interface CorrelationStrengthBand {
+  /** Inclusive lower bound on |r| (rounded to 3 decimal places). */
+  minAbsR: number;
+  interval: string;
+  label: string;
+}
+
+/**
+ * Interpretation bands for |r| (Pearson correlation strength).
+ * Single source of truth for `interpretR` and the Pearson correlation explainer.
+ */
+export const PEARSON_STRENGTH_BANDS: readonly CorrelationStrengthBand[] = [
+  { minAbsR: 0.8, interval: '0.80 - 1.000', label: 'Very strong' },
+  { minAbsR: 0.6, interval: '0.60 - 0.799', label: 'Strong' },
+  { minAbsR: 0.4, interval: '0.40 - 0.599', label: 'Moderate' },
+  { minAbsR: 0.2, interval: '0.20 - 0.399', label: 'Weak' },
+  { minAbsR: 0, interval: '0.00 - 0.199', label: 'Very weak' },
+];
+
 function interpretR(r: number): string {
-  const abs = Math.abs(r);
+  // Match the 3-decimal `r` displayed in `interpretation` against the 3-decimal bands.
+  const abs = Math.abs(round(r, 3));
   const direction = r >= 0 ? 'positive' : 'negative';
-  let strength: string;
-  if (abs < 0.1) strength = 'negligible';
-  else if (abs < 0.3) strength = 'weak';
-  else if (abs < 0.5) strength = 'moderate';
-  else if (abs < 0.7) strength = 'strong';
-  else strength = 'very strong';
-  return `${strength} ${direction}`;
+  const band =
+    PEARSON_STRENGTH_BANDS.find((b) => abs >= b.minAbsR) ??
+    PEARSON_STRENGTH_BANDS[PEARSON_STRENGTH_BANDS.length - 1];
+  return `${band.label.toLowerCase()} ${direction}`;
 }
 
 /**
