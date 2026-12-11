@@ -41,7 +41,6 @@ interface DraftState {
   progress: 'ongoing' | 'completed';
   classAverageScore: string;
   totalPossibleScore: string;
-  scorePercentage: string;
   addToAssessments: 'yes' | 'no';
   importedRawScores: RawScoreInput[] | null;
 }
@@ -57,7 +56,6 @@ const EMPTY_DRAFT: DraftState = {
   progress: 'ongoing',
   classAverageScore: '',
   totalPossibleScore: '',
-  scorePercentage: '',
   addToAssessments: 'no',
   importedRawScores: null,
 };
@@ -74,7 +72,6 @@ function buildDraft(recording: Recording, a: Assessment | null): DraftState {
     progress: a?.is_finalized ? 'completed' : 'ongoing',
     classAverageScore: a?.class_average_score != null ? String(a.class_average_score) : '',
     totalPossibleScore: a?.total_possible_score != null ? String(a.total_possible_score) : '',
-    scorePercentage: a?.score_percentage != null ? String(a.score_percentage) : '',
     addToAssessments: a?.show_in_assessments ? 'yes' : 'no',
     importedRawScores: null,
   };
@@ -287,10 +284,14 @@ export function AssessmentForm({
     hasImportedRawScores && importedAverage !== null
       ? String(importedAverage)
       : draft.classAverageScore;
-  const avg = parseFloat(displayAvgRaw);
-  const total = parseFloat(draft.totalPossibleScore);
+  const avgTrimmed = displayAvgRaw.trim();
+  const totalTrimmed = draft.totalPossibleScore.trim();
+  const avg = avgTrimmed === '' ? Number.NaN : Number(avgTrimmed);
+  const total = totalTrimmed === '' ? Number.NaN : Number(totalTrimmed);
   const computedPercentage =
-    !Number.isNaN(avg) && !Number.isNaN(total) && total > 0 ? calculateScorePercentage(avg, total) : null;
+    !Number.isNaN(avg) && avg >= 0 && Number.isInteger(total) && total >= 1
+      ? calculateScorePercentage(avg, total)
+      : null;
   const completed = draft.progress === 'completed';
 
   const dateSource = [...members, recording].map((m) => m.ended_at ?? m.started_at).sort()[0];
@@ -304,12 +305,12 @@ export function AssessmentForm({
     }
     const avgRaw = displayAvgRaw.trim();
     const totalRaw = draft.totalPossibleScore.trim();
-    const pctRaw = draft.scorePercentage.trim();
     const average = avgRaw === '' ? null : Number(avgRaw);
     const possible = totalRaw === '' ? null : Number(totalRaw);
-    const manualPct = pctRaw === '' ? null : Number(pctRaw);
     if (average !== null && (Number.isNaN(average) || average < 0)) return 'Final Class Average must be a number, 0 or higher.';
-    if (possible !== null && (Number.isNaN(possible) || possible <= 0)) return 'Total Possible Score must be greater than zero.';
+    if (possible !== null && (!Number.isInteger(possible) || possible < 1)) {
+      return 'Total Possible Score must be a positive whole number (1 or higher).';
+    }
     if (average !== null && possible !== null && average > possible) {
       return 'Final Class Average cannot be higher than the Total Possible Score.';
     }
@@ -319,11 +320,8 @@ export function AssessmentForm({
         return `An imported student raw score (${maxRaw}) exceeds the Total Possible Score (${possible}).`;
       }
     }
-    if (manualPct !== null && (Number.isNaN(manualPct) || manualPct < 0 || manualPct > 100)) {
-      return 'Final Score Percentage must be between 0 and 100.';
-    }
-    if (completed && !joiningExisting && !(average !== null && (possible !== null || manualPct !== null))) {
-      return 'Enter the Final Class Average and Final Score Percentage (or Total Possible Score) before marking the assessment as Completed.';
+    if (completed && !joiningExisting && (average === null || possible === null)) {
+      return 'Enter both the Final Class Average and Total Possible Score before marking the assessment as Completed.';
     }
 
     const publish = draft.addToAssessments === 'yes';
@@ -338,7 +336,8 @@ export function AssessmentForm({
         othersSession &&
         completed &&
         average !== null &&
-        (computedPercentage !== null || manualPct !== null);
+        possible !== null &&
+        computedPercentage !== null;
       if (!everything) {
         return 'Complete every detail (subject, section, group, type, number, classroom, schedule for each recording) and the final results before adding this assessment to the Assessments page.';
       }
@@ -352,7 +351,7 @@ export function AssessmentForm({
       assessment_number: number,
       class_average_score: average,
       total_possible_score: possible,
-      score_percentage: computedPercentage ?? manualPct,
+      score_percentage: computedPercentage,
       is_finalized: completed,
       show_in_assessments: publish,
     };
@@ -401,7 +400,6 @@ export function AssessmentForm({
           ...prev,
           importedRawScores: null,
           classAverageScore: '',
-          scorePercentage: '',
         }));
       } else {
         setDraft((prev) => ({
@@ -726,22 +724,50 @@ export function AssessmentForm({
               >
                 <Input
                   type="number"
+                  min={0}
                   step="0.01"
                   disabled={!completed || loadingRawScores || hasImportedRawScores}
                   value={displayAvgRaw}
-                  onChange={(e) => update('classAverageScore', e.target.value)}
+                  onKeyDown={(e) => {
+                    if (['-', '+', 'e', 'E'].includes(e.key)) e.preventDefault();
+                  }}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val !== '' && (val.includes('-') || Number.isNaN(Number(val)) || Number(val) < 0)) return;
+                    update('classAverageScore', val);
+                  }}
                   placeholder="e.g. 12"
                 />
               </FormField>
               <FormField label="Total Possible Score">
-                <Input type="number" step="0.01" disabled={!completed} value={draft.totalPossibleScore}
-                  onChange={(e) => update('totalPossibleScore', e.target.value)} placeholder="e.g. 15" />
+                <Input
+                  type="number"
+                  min={1}
+                  step={1}
+                  disabled={!completed}
+                  value={draft.totalPossibleScore}
+                  onKeyDown={(e) => {
+                    if (['-', '+', 'e', 'E', '.', ','].includes(e.key)) e.preventDefault();
+                  }}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val !== '' && !/^[1-9]\d*$/.test(val)) return;
+                    update('totalPossibleScore', val);
+                  }}
+                  placeholder="e.g. 15"
+                />
               </FormField>
-              <FormField label="Final Score Percentage"
-                hint={computedPercentage !== null ? 'Calculated from average ÷ total' : 'Auto-calculated, or enter it directly'}>
-                <Input type="number" step="0.01" min={0} max={100} disabled={!completed || computedPercentage !== null}
-                  value={computedPercentage !== null ? String(computedPercentage) : draft.scorePercentage}
-                  onChange={(e) => update('scorePercentage', e.target.value)} placeholder="e.g. 80" />
+              <FormField
+                label="Final Score Percentage"
+                hint="Auto-calculated from average ÷ total"
+              >
+                <Input
+                  type="text"
+                  readOnly
+                  disabled
+                  value={computedPercentage !== null ? `${computedPercentage}%` : ''}
+                  placeholder="Auto-calculated"
+                />
               </FormField>
             </div>
             {!completed && (
