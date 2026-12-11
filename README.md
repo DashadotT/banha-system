@@ -1,5 +1,5 @@
 # BANHA
-### Bridging Air, Noise, Heat, and Achievement
+### Building a Nurturing Habitat for Academic
 
 An IoT-based classroom environmental monitoring and research data management system built for a quasi-experimental study on classroom conditions (temperature, noise) and academic performance.
 

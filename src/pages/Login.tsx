@@ -126,7 +126,7 @@ export default function Login() {
         </div>
 
         <p className="mt-6 text-center text-xs text-slate-400">
-          BANHA — Bridging Air, Noise, Heat, and Achievement
+          BANHA — Building a Nurturing Habitat for Academic
         </p>
       </div>
     </div>

@@ -5,7 +5,7 @@
  */
 export const APP_NAME = 'BANHA';
 
-export const APP_TAGLINE = 'Bridging Air, Noise, Heat, and Achievement';
+export const APP_TAGLINE = 'Building a Nurturing Habitat for Academic';
 
 export const APP_VERSION = '1.0.0';
 
