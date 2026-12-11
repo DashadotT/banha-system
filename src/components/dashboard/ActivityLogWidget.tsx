@@ -9,6 +9,7 @@ import {
   Settings as SettingsIcon,
   Square,
   Trash2,
+  Upload,
   User,
   type LucideIcon,
 } from 'lucide-react';
@@ -32,6 +33,8 @@ const ACTION_META: Record<string, ActionMeta> = {
   recording_grouped: { label: 'Recording grouped', icon: Layers, iconClass: 'text-primary bg-primary-50' },
   recording_ungrouped: { label: 'Recording removed from group', icon: Layers, iconClass: 'text-slate-500 bg-slate-100' },
   assessment_reset: { label: 'Assessment details reset', icon: Eraser, iconClass: 'text-amber-700 bg-amber-50' },
+  raw_scores_imported: { label: 'Raw scores imported (CSV)', icon: Upload, iconClass: 'text-secondary-700 bg-secondary-50' },
+  raw_scores_removed: { label: 'Imported raw scores removed', icon: Trash2, iconClass: 'text-rose-700 bg-rose-50' },
   setting_deleted: { label: 'Setting permanently deleted', icon: Trash2, iconClass: 'text-rose-700 bg-rose-50' },
   assessment_added: { label: 'Assessment added', icon: ListChecks, iconClass: 'text-primary bg-primary-50' },
   assessment_updated: { label: 'Assessment updated', icon: Pencil, iconClass: 'text-secondary-700 bg-secondary-50' },

@@ -1,14 +1,21 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ElementType, FormEvent, ReactNode } from 'react';
-import { CheckCircle2, Eraser, Layers, RefreshCw } from 'lucide-react';
+import { CheckCircle2, Eraser, Eye, FileSpreadsheet, Layers, RefreshCw, Trash2, Upload } from 'lucide-react';
 import { Card, CardHeader } from '../common/Card';
+import { Badge } from '../common/Badge';
 import { FormField, Input, Select } from '../common/FormField';
 import { Button } from '../common/Button';
 import { ConfirmDialog } from '../common/Modal';
+import { CsvRawScoresModal } from './CsvRawScoresModal';
+import { RawScoresModal } from './RawScoresModal';
 import { calculateScorePercentage } from '../../utils/calculations';
+import { computeRawScoresAverage } from '../../utils/rawScoresCsv';
 import {
+  deleteAssessmentRawScores,
+  fetchAssessmentRawScores,
   fetchGroupAssessments,
   hasAssessmentFields,
+  importAssessmentRawScores,
   resetAssessmentDetails,
   saveRecordingAssessment,
   type AssessmentDetailsInput,
@@ -19,7 +26,7 @@ import { useAsync } from '../../hooks/useAsync';
 import { useRealtimeRefresh } from '../../hooks/useRealtimeRefresh';
 import { formatDate, toInputDate } from '../../utils/dateTime';
 import { defaultGroupName, identityKey, sessionComplete } from '../../utils/assessment';
-import type { Assessment, GroupType, Recording, SettingCategory, SettingOption } from '../../types';
+import type { Assessment, GroupType, RawScoreInput, Recording, SettingCategory, SettingOption } from '../../types';
 
 const GROUP_TYPES: GroupType[] = ['Experimental', 'Comparison'];
 
@@ -36,6 +43,7 @@ interface DraftState {
   totalPossibleScore: string;
   scorePercentage: string;
   addToAssessments: 'yes' | 'no';
+  importedRawScores: RawScoreInput[] | null;
 }
 
 const EMPTY_DRAFT: DraftState = {
@@ -51,6 +59,7 @@ const EMPTY_DRAFT: DraftState = {
   totalPossibleScore: '',
   scorePercentage: '',
   addToAssessments: 'no',
+  importedRawScores: null,
 };
 
 function buildDraft(recording: Recording, a: Assessment | null): DraftState {
@@ -67,6 +76,7 @@ function buildDraft(recording: Recording, a: Assessment | null): DraftState {
     totalPossibleScore: a?.total_possible_score != null ? String(a.total_possible_score) : '',
     scorePercentage: a?.score_percentage != null ? String(a.score_percentage) : '',
     addToAssessments: a?.show_in_assessments ? 'yes' : 'no',
+    importedRawScores: null,
   };
 }
 
@@ -182,6 +192,37 @@ export function AssessmentForm({
   const [confirmReset, setConfirmReset] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
+  const [persistedAssessment, setPersistedAssessment] = useState<Assessment | null>(assessment);
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [viewRawModalOpen, setViewRawModalOpen] = useState(false);
+  const [confirmRemoveRaw, setConfirmRemoveRaw] = useState(false);
+  const [removingRawScores, setRemovingRawScores] = useState(false);
+  const [removeRawError, setRemoveRawError] = useState<string | null>(null);
+  const preImportAvgRef = useRef<string>(draft.classAverageScore);
+
+  const activeAssessment = assessment ?? persistedAssessment;
+
+  const {
+    data: savedRawScoreRows,
+    loading: loadingRawScores,
+    refetch: refetchRawScores,
+  } = useAsync(
+    () => (activeAssessment?.id ? fetchAssessmentRawScores(activeAssessment.id) : Promise.resolve([])),
+    [activeAssessment?.id]
+  );
+  useRealtimeRefresh(['assessment_raw_scores'], refetchRawScores);
+
+  const savedRawScores: RawScoreInput[] = useMemo(
+    () =>
+      (savedRawScoreRows ?? []).map((r) => ({
+        student_code: r.student_code,
+        raw_score: Number(r.raw_score),
+      })),
+    [savedRawScoreRows]
+  );
+  const activeRawScores = draft.importedRawScores ?? savedRawScores;
+  const hasImportedRawScores = activeRawScores.length > 0;
+  const importedAverage = useMemo(() => computeRawScoresAverage(activeRawScores), [activeRawScores]);
 
   const isDirty = JSON.stringify(draft) !== JSON.stringify(assessment ? initial : EMPTY_DRAFT);
 
@@ -242,7 +283,11 @@ export function AssessmentForm({
   const effectiveGroupId = choiceTouched ? chosenGroupId : openMatch?.group.id ?? '';
   const joiningExisting = effectiveKind === 'existing';
 
-  const avg = parseFloat(draft.classAverageScore);
+  const displayAvgRaw =
+    hasImportedRawScores && importedAverage !== null
+      ? String(importedAverage)
+      : draft.classAverageScore;
+  const avg = parseFloat(displayAvgRaw);
   const total = parseFloat(draft.totalPossibleScore);
   const computedPercentage =
     !Number.isNaN(avg) && !Number.isNaN(total) && total > 0 ? calculateScorePercentage(avg, total) : null;
@@ -257,7 +302,7 @@ export function AssessmentForm({
     if (number !== null && (!Number.isInteger(number) || number < 1)) {
       return 'Assessment Number must be a whole number, 1 or higher.';
     }
-    const avgRaw = draft.classAverageScore.trim();
+    const avgRaw = displayAvgRaw.trim();
     const totalRaw = draft.totalPossibleScore.trim();
     const pctRaw = draft.scorePercentage.trim();
     const average = avgRaw === '' ? null : Number(avgRaw);
@@ -267,6 +312,12 @@ export function AssessmentForm({
     if (possible !== null && (Number.isNaN(possible) || possible <= 0)) return 'Total Possible Score must be greater than zero.';
     if (average !== null && possible !== null && average > possible) {
       return 'Final Class Average cannot be higher than the Total Possible Score.';
+    }
+    if (hasImportedRawScores && possible !== null) {
+      const maxRaw = Math.max(...activeRawScores.map((r) => r.raw_score));
+      if (maxRaw > possible) {
+        return `An imported student raw score (${maxRaw}) exceeds the Total Possible Score (${possible}).`;
+      }
     }
     if (manualPct !== null && (Number.isNaN(manualPct) || manualPct < 0 || manualPct > 100)) {
       return 'Final Score Percentage must be between 0 and 100.';
@@ -311,9 +362,9 @@ export function AssessmentForm({
     setSaving(true);
     setError(null);
     try {
-      await saveRecordingAssessment({
+      const savedRow = await saveRecordingAssessment({
         recording,
-        assessment,
+        assessment: activeAssessment,
         details,
         session: showSession
           ? { classroom_type: blankToNull(draft.classroomType), class_schedule: blankToNull(draft.classSchedule) }
@@ -321,6 +372,12 @@ export function AssessmentForm({
         assessmentDate,
         groupChoice,
       });
+      if (savedRow) setPersistedAssessment(savedRow);
+
+      if (draft.importedRawScores && draft.importedRawScores.length > 0 && savedRow) {
+        await importAssessmentRawScores(savedRow.id, draft.importedRawScores);
+      }
+
       if (!assessment) clearDraft(recording.id);
       setPending(null);
       setSaved(true);
@@ -330,6 +387,34 @@ export function AssessmentForm({
       setError(err instanceof Error ? err.message : 'Could not save assessment details.');
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleRemoveRawScoresConfirm() {
+    setRemovingRawScores(true);
+    setRemoveRawError(null);
+    try {
+      if (activeAssessment?.id && savedRawScores.length > 0) {
+        await deleteAssessmentRawScores(activeAssessment.id);
+        await refetchRawScores();
+        setDraft((prev) => ({
+          ...prev,
+          importedRawScores: null,
+          classAverageScore: '',
+          scorePercentage: '',
+        }));
+      } else {
+        setDraft((prev) => ({
+          ...prev,
+          importedRawScores: null,
+          classAverageScore: preImportAvgRef.current,
+        }));
+      }
+      setConfirmRemoveRaw(false);
+    } catch (err) {
+      setRemoveRawError(err instanceof Error ? err.message : 'Could not remove imported raw scores.');
+    } finally {
+      setRemovingRawScores(false);
     }
   }
 
@@ -568,17 +653,85 @@ export function AssessmentForm({
           </p>
         ) : (
           <>
-            <SectionTitle>Progress & final results</SectionTitle>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Progress &amp; final results
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                icon={<Upload size={13} />}
+                disabled={!completed || loadingRawScores}
+                onClick={() => setImportModalOpen(true)}
+                title={!completed ? 'Mark Assessment Progress as Completed to import raw scores' : undefined}
+              >
+                Import Raw Scores
+              </Button>
+            </div>
             <FormField label="Assessment Progress" hint="Mark Completed once the activity is finished — then enter the overall results">
               <Select value={draft.progress} onChange={(e) => update('progress', e.target.value as 'ongoing' | 'completed')}>
                 <option value="ongoing">Ongoing — more recordings may be added</option>
                 <option value="completed">Completed — activity finished</option>
               </Select>
             </FormField>
+            {hasImportedRawScores && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-secondary-200 bg-secondary-50/70 px-3 py-2 text-xs">
+                <div className="flex flex-wrap items-center gap-2 text-primary">
+                  <FileSpreadsheet size={14} className="shrink-0 text-secondary-700" />
+                  <span>
+                    <span className="font-semibold">
+                      {draft.importedRawScores ? 'Staged CSV:' : 'Imported CSV:'}
+                    </span>{' '}
+                    {activeRawScores.length} student score{activeRawScores.length === 1 ? '' : 's'} (Avg:{' '}
+                    <span className="mono-num font-semibold">{importedAverage}</span>)
+                  </span>
+                  {draft.importedRawScores && <Badge tone="accent">Pending save</Badge>}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    icon={<Eye size={13} />}
+                    onClick={() => setViewRawModalOpen(true)}
+                  >
+                    View Records
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    icon={<Trash2 size={13} />}
+                    className="text-rose-600 hover:bg-rose-50"
+                    disabled={!completed || removingRawScores}
+                    onClick={() => {
+                      setRemoveRawError(null);
+                      setConfirmRemoveRaw(true);
+                    }}
+                  >
+                    Remove CSV
+                  </Button>
+                </div>
+              </div>
+            )}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <FormField label="Final Class Average">
-                <Input type="number" step="0.01" disabled={!completed} value={draft.classAverageScore}
-                  onChange={(e) => update('classAverageScore', e.target.value)} placeholder="e.g. 12" />
+              <FormField
+                label="Final Class Average"
+                hint={
+                  hasImportedRawScores
+                    ? `Auto-calculated from ${activeRawScores.length} imported raw scores — remove CSV to edit manually`
+                    : undefined
+                }
+              >
+                <Input
+                  type="number"
+                  step="0.01"
+                  disabled={!completed || loadingRawScores || hasImportedRawScores}
+                  value={displayAvgRaw}
+                  onChange={(e) => update('classAverageScore', e.target.value)}
+                  placeholder="e.g. 12"
+                />
               </FormField>
               <FormField label="Total Possible Score">
                 <Input type="number" step="0.01" disabled={!completed} value={draft.totalPossibleScore}
@@ -655,6 +808,53 @@ export function AssessmentForm({
         This clears the assessment details{isGrouped ? ` of “${groupName}” (shared by all its recordings)` : ''} and
         removes them from the Assessments page. The recording{isGrouped ? 's' : ''}, their classroom/schedule and all
         sensor data are kept, and the status returns to Pending Assessment Details.
+      </ConfirmDialog>
+
+      <CsvRawScoresModal
+        open={importModalOpen}
+        onClose={() => setImportModalOpen(false)}
+        totalPossibleScore={!Number.isNaN(total) && total > 0 ? total : null}
+        hasExistingImport={hasImportedRawScores}
+        onConfirm={(rows, classAvg) => {
+          if (!hasImportedRawScores) {
+            preImportAvgRef.current = draft.classAverageScore;
+          }
+          setDraft((prev) => ({
+            ...prev,
+            importedRawScores: rows,
+            classAverageScore: String(classAvg),
+          }));
+        }}
+      />
+
+      <RawScoresModal
+        open={viewRawModalOpen}
+        onClose={() => setViewRawModalOpen(false)}
+        rows={activeRawScores}
+        totalPossibleScore={!Number.isNaN(total) && total > 0 ? total : null}
+        subtitle={
+          draft.importedRawScores
+            ? 'Preview of imported CSV raw scores (pending save).'
+            : 'Previously imported student raw scores for this assessment.'
+        }
+      />
+
+      <ConfirmDialog
+        open={confirmRemoveRaw}
+        onClose={() => setConfirmRemoveRaw(false)}
+        onConfirm={handleRemoveRawScoresConfirm}
+        title="Remove imported raw scores"
+        confirmLabel="Remove Raw Data"
+        variant="danger"
+        loading={removingRawScores}
+        error={removeRawError}
+      >
+        <p className="font-medium text-rose-700">This action cannot be undone and the raw data will be lost.</p>
+        <p className="mt-1.5 text-xs text-slate-600">
+          {savedRawScores.length > 0
+            ? `Permanently remove all ${savedRawScores.length} imported student raw scores for this assessment? The Final Class Average field will be unlocked for manual entry.`
+            : 'Discard the staged CSV raw scores and unlock the Final Class Average field for manual entry?'}
+        </p>
       </ConfirmDialog>
     </Wrapper>
   );

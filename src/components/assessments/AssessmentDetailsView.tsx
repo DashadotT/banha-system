@@ -1,9 +1,14 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, X } from 'lucide-react';
+import { Check, FileSpreadsheet, X } from 'lucide-react';
 import { Badge } from '../common/Badge';
 import { EnvValue } from '../common/EnvValue';
 import { Td, Th, TableShell } from '../common/Table';
 import { RecordingStatusBadge } from '../recordings/RecordingStatusBadge';
+import { RawScoresModal } from './RawScoresModal';
+import { useAsync } from '../../hooks/useAsync';
+import { useRealtimeRefresh } from '../../hooks/useRealtimeRefresh';
+import { fetchAssessmentRawScores } from '../../services/assessmentService';
 import { formatDate, formatDateShort, formatDuration, formatTime } from '../../utils/dateTime';
 import { getAssessmentState, STATE_TO_STATUS, distinctValues } from '../../utils/assessment';
 import type { EnvStats } from '../../services/analysisService';
@@ -56,29 +61,74 @@ export function AssessmentFieldsGrid({
   date?: string;
   groupName?: string | null;
 }) {
+  const [viewRawOpen, setViewRawOpen] = useState(false);
+  const { data: rawScores, refetch: refetchRawScores } = useAsync(
+    () => (assessment?.id ? fetchAssessmentRawScores(assessment.id) : Promise.resolve([])),
+    [assessment?.id]
+  );
+  useRealtimeRefresh(['assessment_raw_scores'], refetchRawScores);
+
   const a = assessment;
   const classrooms = distinctValues(recordings.map((r) => r.classroom_type));
   const schedules = distinctValues(recordings.map((r) => r.class_schedule));
   return (
-    <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-      <Field label="Subject" value={a?.subject} />
-      <Field label="Section" value={a?.section} />
-      <Field label="Group" value={a?.group_type} />
-      <Field label="Assessment Type" value={a?.assessment_type} />
-      <Field label="Assessment Number" value={a?.assessment_number != null ? String(a.assessment_number) : ''} />
-      <Field label="Assessment Date" value={a?.assessment_date || date ? formatDate(a?.assessment_date ?? (date as string)) : ''} />
-      <Field label="Classroom / Room Type" value={classrooms.join(', ')} />
-      <Field label="Class Schedule" value={schedules.join(', ')} />
-      <Field label="Assessment Group" value={groupName} />
-      <Field label="Assessment Progress" value={a ? <ProgressBadge finalized={a.is_finalized} /> : ''} />
-      <Field label="Assessments" value={a ? <PublicationMark published={a.show_in_assessments} /> : ''} />
-      <Field label="Final Class Average" value={a?.class_average_score != null ? String(a.class_average_score) : ''} />
-      <Field label="Total Possible Score" value={a?.total_possible_score != null ? String(a.total_possible_score) : ''} />
-      <Field
-        label="Final Score Percentage"
-        value={a?.score_percentage != null ? <span className="mono-num font-semibold text-accent-700">{a.score_percentage}%</span> : ''}
-      />
-    </dl>
+    <>
+      <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+        <Field label="Subject" value={a?.subject} />
+        <Field label="Section" value={a?.section} />
+        <Field label="Group" value={a?.group_type} />
+        <Field label="Assessment Type" value={a?.assessment_type} />
+        <Field label="Assessment Number" value={a?.assessment_number != null ? String(a.assessment_number) : ''} />
+        <Field label="Assessment Date" value={a?.assessment_date || date ? formatDate(a?.assessment_date ?? (date as string)) : ''} />
+        <Field label="Classroom / Room Type" value={classrooms.join(', ')} />
+        <Field label="Class Schedule" value={schedules.join(', ')} />
+        <Field label="Assessment Group" value={groupName} />
+        <Field label="Assessment Progress" value={a ? <ProgressBadge finalized={a.is_finalized} /> : ''} />
+        <Field label="Assessments" value={a ? <PublicationMark published={a.show_in_assessments} /> : ''} />
+        <Field
+          label="Final Class Average"
+          value={
+            a?.class_average_score != null || (rawScores && rawScores.length > 0) ? (
+              <span className="inline-flex flex-wrap items-center gap-2">
+                <span>
+                  {a?.class_average_score != null ? (
+                    String(a.class_average_score)
+                  ) : (
+                    <span className="text-slate-400">Not provided</span>
+                  )}
+                </span>
+                {rawScores && rawScores.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setViewRawOpen(true)}
+                    className="inline-flex items-center gap-1 rounded bg-secondary-50 px-1.5 py-0.5 text-xs font-medium text-secondary-700 hover:bg-secondary-100"
+                  >
+                    <FileSpreadsheet size={12} />
+                    View {rawScores.length} raw scores
+                  </button>
+                )}
+              </span>
+            ) : (
+              ''
+            )
+          }
+        />
+        <Field label="Total Possible Score" value={a?.total_possible_score != null ? String(a.total_possible_score) : ''} />
+        <Field
+          label="Final Score Percentage"
+          value={a?.score_percentage != null ? <span className="mono-num font-semibold text-accent-700">{a.score_percentage}%</span> : ''}
+        />
+      </dl>
+      {rawScores && rawScores.length > 0 && (
+        <RawScoresModal
+          open={viewRawOpen}
+          onClose={() => setViewRawOpen(false)}
+          rows={rawScores.map((r) => ({ student_code: r.student_code, raw_score: Number(r.raw_score) }))}
+          totalPossibleScore={a?.total_possible_score ?? null}
+          subtitle="Previously imported student raw scores for this assessment."
+        />
+      )}
+    </>
   );
 }
 

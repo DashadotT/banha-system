@@ -6,7 +6,8 @@
 -- To remove it later: run the DELETE block at the top of this file.
 -- =============================================================================
 
-begin;
+do $$
+begin
 
 -- ---------------------------------------------------------------------------
 -- Clean previous sample rows
@@ -148,36 +149,30 @@ values
    13.8, 15, 92.00, 'Room 101', 'Mon/Wed 7:30–9:00 AM');
 
 -- Columns added by 08_assessment_workflow_update.sql (skipped if 08 is not applied yet)
-do $$
-begin
-  if exists (select 1 from information_schema.columns
-             where table_schema = 'public' and table_name = 'assessments' and column_name = 'duration_type') then
-    update public.assessments
-    set duration_type = case when group_id is not null then 'continuous' else 'one_day' end,
-        is_finalized = (class_average_score is not null),
-        show_in_assessments = (class_average_score is not null)
-    where group_id = 'aaaaaaaa-0000-0000-0000-000000000001'
-       or recording_id::text like '11111111-0000-0000-0000-0000000000%';
-  end if;
-end $$;
+if exists (select 1 from information_schema.columns
+           where table_schema = 'public' and table_name = 'assessments' and column_name = 'duration_type') then
+  update public.assessments
+  set duration_type = case when group_id is not null then 'continuous' else 'one_day' end,
+      is_finalized = (class_average_score is not null),
+      show_in_assessments = (class_average_score is not null)
+  where group_id = 'aaaaaaaa-0000-0000-0000-000000000001'
+     or recording_id::text like '11111111-0000-0000-0000-0000000000%';
+end if;
 
 -- Classroom / schedule are stored per recording (added by 09_grouping_rules_update.sql)
-do $$
-begin
-  if exists (select 1 from information_schema.columns
-             where table_schema = 'public' and table_name = 'recordings' and column_name = 'classroom_type') then
-    update public.recordings r
-    set classroom_type = a.classroom_type, class_schedule = a.class_schedule
-    from public.assessments a
-    where r.id::text like '11111111-0000-0000-0000-0000000000%'
-      and (a.recording_id = r.id or (a.group_id is not null and a.group_id = r.group_id));
+if exists (select 1 from information_schema.columns
+           where table_schema = 'public' and table_name = 'recordings' and column_name = 'classroom_type') then
+  update public.recordings r
+  set classroom_type = a.classroom_type, class_schedule = a.class_schedule
+  from public.assessments a
+  where r.id::text like '11111111-0000-0000-0000-0000000000%'
+    and (a.recording_id = r.id or (a.group_id is not null and a.group_id = r.group_id));
 
-    -- Session 2 of the grouped assessment took place in a different room / schedule
-    update public.recordings
-    set classroom_type = 'Computer Laboratory', class_schedule = 'Mon/Wed 1:00–2:30 PM'
-    where id = '11111111-0000-0000-0000-000000000002';
-  end if;
-end $$;
+  -- Session 2 of the grouped assessment took place in a different room / schedule
+  update public.recordings
+  set classroom_type = 'Computer Laboratory', class_schedule = 'Mon/Wed 1:00–2:30 PM'
+  where id = '11111111-0000-0000-0000-000000000002';
+end if;
 
 -- ---------------------------------------------------------------------------
 -- ACTIVITY LOG (backdated, newest first on the Dashboard)
@@ -213,4 +208,4 @@ alter table public.recording_groups enable trigger user;
 alter table public.settings_options enable trigger user;
 alter table public.environmental_readings enable trigger user;
 
-commit;
+end $$;

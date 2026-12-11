@@ -111,6 +111,19 @@ export interface Assessment {
   group?: RecordingGroup | null;
 }
 
+export interface AssessmentRawScore {
+  id: string;
+  assessment_id: string;
+  student_code: string;
+  raw_score: number;
+  created_at: string;
+}
+
+export interface RawScoreInput {
+  student_code: string;
+  raw_score: number;
+}
+
 // ---------------------------------------------------------------------------
 // System Settings — configurable option lists (Subjects, Sections, Assessment
 // Types) managed from the Settings page and used to populate dropdowns
@@ -155,6 +168,8 @@ export type ActivityAction =
   | 'assessment_restored'
   | 'assessment_deleted'
   | 'assessment_reset'
+  | 'raw_scores_imported'
+  | 'raw_scores_removed'
   | 'setting_added'
   | 'setting_renamed'
   | 'setting_archived'

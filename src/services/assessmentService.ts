@@ -2,7 +2,15 @@ import { supabase } from './supabase';
 import { calculateScorePercentage } from '../utils/calculations';
 import { groupRecordings, updateRecordingSession } from './recordingService';
 import { defaultGroupName, hasIdentity } from '../utils/assessment';
-import type { Assessment, AssessmentType, GroupType, Recording, RecordingGroup } from '../types';
+import type {
+  Assessment,
+  AssessmentRawScore,
+  AssessmentType,
+  GroupType,
+  RawScoreInput,
+  Recording,
+  RecordingGroup,
+} from '../types';
 
 /** Assessment fields (classroom / schedule belong to each recording instead). */
 export interface AssessmentDetailsInput {
@@ -328,21 +336,18 @@ export async function saveRecordingAssessment(args: {
   session: { classroom_type: string | null; class_schedule: string | null } | null;
   assessmentDate: string;
   groupChoice: GroupChoice;
-}): Promise<void> {
+}): Promise<Assessment | null> {
   const { recording, assessment, details, session, assessmentDate, groupChoice } = args;
 
   if (session) await updateRecordingSession(recording.id, session);
 
   // Only classroom / schedule were entered: nothing to store on the assessment yet.
-  if (!assessment && !hasAssessmentFields(details)) return;
+  if (!assessment && !hasAssessmentFields(details)) return null;
 
   // Grouped recording: details belong to the group.
   if (recording.group_id) {
-    if (assessment) await updateAssessment(assessment.id, details);
-    else {
-      await createAssessment({ ...details, group_id: recording.group_id, assessment_date: assessmentDate });
-    }
-    return;
+    if (assessment) return await updateAssessment(assessment.id, details);
+    return await createAssessment({ ...details, group_id: recording.group_id, assessment_date: assessmentDate });
   }
 
   // Joining an existing group: the group's own details stay as they are.
@@ -361,14 +366,16 @@ export async function saveRecordingAssessment(args: {
       is_finalized: assessment?.is_finalized ?? false,
       show_in_assessments: assessment?.show_in_assessments ?? false,
     };
-    if (assessment) await updateAssessment(assessment.id, identityOnly);
-    else await createAssessment({ ...identityOnly, recording_id: recording.id, assessment_date: assessmentDate });
+    const saved = assessment
+      ? await updateAssessment(assessment.id, identityOnly)
+      : await createAssessment({ ...identityOnly, recording_id: recording.id, assessment_date: assessmentDate });
     await groupRecordings([recording.id], { groupId: groupChoice.groupId });
-    return;
+    return saved;
   }
 
-  if (assessment) await updateAssessment(assessment.id, details);
-  else await createAssessment({ ...details, recording_id: recording.id, assessment_date: assessmentDate });
+  const saved = assessment
+    ? await updateAssessment(assessment.id, details)
+    : await createAssessment({ ...details, recording_id: recording.id, assessment_date: assessmentDate });
 
   if (groupChoice.kind === 'new') {
     if (!hasIdentity(details)) {
@@ -378,4 +385,75 @@ export async function saveRecordingAssessment(args: {
       groupName: groupChoice.name.trim() || defaultGroupName(details as never),
     });
   }
+
+  return saved;
+}
+
+function isMissingRawScoresMigration(err: { code?: string; message?: string }): boolean {
+  const msg = (err.message ?? '').toLowerCase();
+  return (
+    err.code === '42P01' ||
+    err.code === 'PGRST205' ||
+    err.code === 'PGRST202' ||
+    msg.includes('assessment_raw_scores') && msg.includes('does not exist') ||
+    msg.includes('could not find the table') ||
+    msg.includes('could not find the function')
+  );
+}
+
+/**
+ * Fetches imported raw student scores for an assessment, ordered by import order.
+ * Gracefully returns [] if the raw scores migration has not yet been applied.
+ */
+export async function fetchAssessmentRawScores(assessmentId: string): Promise<AssessmentRawScore[]> {
+  const { data, error } = await supabase
+    .from('assessment_raw_scores')
+    .select('*')
+    .eq('assessment_id', assessmentId)
+    .order('created_at', { ascending: true })
+    .order('student_code', { ascending: true });
+
+  if (error) {
+    if (isMissingRawScoresMigration(error)) return [];
+    throw error;
+  }
+  return (data ?? []) as AssessmentRawScore[];
+}
+
+/**
+ * Atomically replaces/saves all raw student scores for an assessment via RPC.
+ * Prevents duplicate student codes and partial writes within a single transaction.
+ */
+export async function importAssessmentRawScores(
+  assessmentId: string,
+  rows: RawScoreInput[]
+): Promise<number> {
+  const { data, error } = await supabase.rpc('import_assessment_raw_scores', {
+    p_assessment_id: assessmentId,
+    p_rows: rows,
+  });
+  if (error) {
+    if (isMissingRawScoresMigration(error)) {
+      throw new Error('Raw scores database migration (10_assessment_raw_scores.sql) has not been executed yet.');
+    }
+    throw new Error(error.message);
+  }
+  return Number(data ?? rows.length);
+}
+
+/**
+ * Atomically deletes all imported raw student scores for an assessment.
+ * Does not alter the parent assessment row.
+ */
+export async function deleteAssessmentRawScores(assessmentId: string): Promise<number> {
+  const { data, error } = await supabase.rpc('delete_assessment_raw_scores', {
+    p_assessment_id: assessmentId,
+  });
+  if (error) {
+    if (isMissingRawScoresMigration(error)) {
+      throw new Error('Raw scores database migration (10_assessment_raw_scores.sql) has not been executed yet.');
+    }
+    throw new Error(error.message);
+  }
+  return Number(data ?? 0);
 }
