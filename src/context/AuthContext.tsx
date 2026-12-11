@@ -6,6 +6,13 @@ import { getProfile, signIn, signOut } from '../services/authService';
 import type { LoginCredentials } from '../services/authService';
 import type { Profile } from '../types';
 import { RECOVERY_FLAG_KEY } from '../utils/passwordRecovery';
+import {
+  clearLastActivity,
+  isIdleExpired,
+  readLastActivity,
+  useIdleTimeout,
+  writeLastActivity,
+} from '../hooks/useIdleTimeout';
 
 function readRecoveryFlag(): boolean {
   try {
@@ -50,6 +57,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     supabase.auth.getSession().then(async ({ data }) => {
       if (!mounted) return;
+      const recovery = readRecoveryFlag();
+      if (data.session && !recovery && isIdleExpired()) {
+        clearLastActivity();
+        await signOut().catch(() => undefined);
+        if (!mounted) return;
+        setSession(null);
+        setProfile(null);
+        setIsLoading(false);
+        return;
+      }
+      if (data.session && !recovery && readLastActivity() === null) {
+        writeLastActivity();
+      }
       setSession(data.session);
       if (data.session?.user) {
         try {
@@ -69,7 +89,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setIsRecovery(true);
       } else if (event === 'SIGNED_OUT') {
         writeRecoveryFlag(false);
+        clearLastActivity();
         setIsRecovery(false);
+      }
+      const recovery = event === 'PASSWORD_RECOVERY' || (event !== 'SIGNED_OUT' && readRecoveryFlag());
+      if (newSession && !recovery && isIdleExpired()) {
+        clearLastActivity();
+        setSession(null);
+        setProfile(null);
+        await signOut().catch(() => undefined);
+        return;
       }
       setSession(newSession);
       if (newSession?.user) {
@@ -91,22 +120,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const login = useCallback(async (credentials: LoginCredentials) => {
-    await signIn(credentials);
+    const previousActivity = readLastActivity();
+    writeLastActivity();
+    try {
+      await signIn(credentials);
+      writeLastActivity();
+    } catch (err) {
+      if (previousActivity !== null) writeLastActivity(previousActivity);
+      else clearLastActivity();
+      throw err;
+    }
     // A genuine sign-in replaces any leftover recovery session.
     writeRecoveryFlag(false);
     setIsRecovery(false);
   }, []);
 
   const logout = useCallback(async () => {
-    try {
-      await signOut();
-    } finally {
-      writeRecoveryFlag(false);
-      setIsRecovery(false);
-      setProfile(null);
-      setSession(null);
-    }
+    clearLastActivity();
+    writeRecoveryFlag(false);
+    setIsRecovery(false);
+    setProfile(null);
+    setSession(null);
+    await signOut();
   }, []);
+
+  // A recovery link only proves access to the email; the researcher must
+  // set a new password (or sign in normally) before using BANHA.
+  const isAuthenticated = Boolean(session) && !isRecovery;
+
+  useIdleTimeout({
+    enabled: !isLoading && isAuthenticated,
+    onTimeout: () => {
+      void logout().catch(() => undefined);
+    },
+  });
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -114,14 +161,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       profile,
       isLoading,
       isRecovery,
-      // A recovery link only proves access to the email; the researcher must
-      // set a new password (or sign in normally) before using BANHA.
-      isAuthenticated: Boolean(session) && !isRecovery,
+      isAuthenticated,
       login,
       logout,
       setProfile,
     }),
-    [session, profile, isLoading, isRecovery, login, logout]
+    [session, profile, isLoading, isRecovery, isAuthenticated, login, logout]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
